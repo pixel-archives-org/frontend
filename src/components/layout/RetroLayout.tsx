@@ -60,12 +60,12 @@ export const RetroLayout: FC<RetroLayoutProps> = ({
         <span style={{ marginLeft: "auto", opacity: 0.9 }}>
           built by{" "}
           <a
-            href="https://github.com/iamprecieee"
+            href="https://github.com/sleeperunit"
             target="_blank"
             rel="noopener noreferrer"
             style={{ color: "var(--color-secondary)", textDecoration: "none" }}
           >
-            iamprecieee
+            sleeperunit
           </a>
         </span>
       </footer>
