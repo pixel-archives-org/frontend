@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { buildCanvasWebSocketUrl } from "../config/runtimeConfig";
 import { devLog } from "../utils/safeError";
 
 type WebSocketHandler = (data: any) => void;
@@ -24,16 +25,8 @@ class WebSocketService {
     this.disconnect();
     this.canvasId = canvasId;
 
-    let url: string;
-    if (import.meta.env.VITE_WS_TARGET) {
-      url = `${import.meta.env.VITE_WS_TARGET}/ws?canvas_id=${canvasId}`;
-    } else {
-      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const host = window.location.host;
-      url = `${protocol}//${host}/ws?canvas_id=${canvasId}`;
-    }
-
-    this.socket = new WebSocket(url);
+    const socketUrl = buildCanvasWebSocketUrl(canvasId);
+    this.socket = new WebSocket(socketUrl);
 
     this.socket.onopen = () => {
       devLog.log("WebSocket Connected");
@@ -53,7 +46,7 @@ class WebSocketService {
 
         const { type, data } = message;
         this.emit(type, data);
-      } catch (err) {
+      } catch {
         if (event.data === "pong") {
           this.lastPongTime = Date.now();
           return;
