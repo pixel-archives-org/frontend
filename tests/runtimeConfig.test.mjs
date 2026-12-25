@@ -4,7 +4,7 @@ import {
   resolveAccessTokenTtlSeconds,
   resolveApiEndpoint,
   resolveWebSocketEndpoint,
-} from "../src/config/runtimeConfig.ts";
+} from "../src/config/runtimeConfigHelpers.ts";
 
 test("should_strip_trailing_slashes_when_resolving_api_endpoint", () => {
   assert.equal(
