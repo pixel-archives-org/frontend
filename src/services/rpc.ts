@@ -1,10 +1,7 @@
-import { devLog } from "../utils/safeError";
-import { refreshToken, isRefreshing } from "./tokenRefresh";
+import { API_ENDPOINT } from "../config/runtimeConfig";
 import { useAuthStore } from "../store/authStore";
-
-const API_URL = import.meta.env.VITE_API_TARGET
-  ? `${import.meta.env.VITE_API_TARGET}/api`
-  : "/api";
+import { devLog } from "../utils/safeError";
+import { isRefreshing, refreshToken } from "./tokenRefresh";
 
 interface RpcResponse<T> {
   jsonrpc: "2.0";
@@ -17,10 +14,40 @@ interface RpcResponse<T> {
   id: number | string;
 }
 
-const UNAUTHORIZED_ERROR_CODE = -32020;
+const REFRESHABLE_AUTH_ERROR_CODES = new Set([-32020, -32021]);
 
-export const rpc = async <T>(method: string, params: Record<string, unknown> = {}, isRetry = false): Promise<T> => {
-  const payload = {
+function shouldAttemptTokenRefresh(
+  errorCode: number,
+  method: string,
+  isRetry: boolean,
+): boolean {
+  return (
+    REFRESHABLE_AUTH_ERROR_CODES.has(errorCode) &&
+    !method.startsWith("auth.") &&
+    !isRetry &&
+    !isRefreshing()
+  );
+}
+
+function buildRpcError(
+  errorCode: number,
+  errorMessage: string | undefined,
+  errorDetails: unknown,
+): Error & { code?: number; data?: unknown } {
+  const rpcError: Error & { code?: number; data?: unknown } = new Error(
+    errorMessage || "RPC Error",
+  );
+  rpcError.code = errorCode;
+  rpcError.data = errorDetails;
+  return rpcError;
+}
+
+export const rpc = async <T>(
+  method: string,
+  params: Record<string, unknown> = {},
+  isRetry = false,
+): Promise<T> => {
+  const requestPayload = {
     jsonrpc: "2.0",
     method,
     params,
@@ -28,47 +55,41 @@ export const rpc = async <T>(method: string, params: Record<string, unknown> = {
   };
 
   try {
-    const response = await fetch(API_URL, {
+    const httpResponse = await fetch(API_ENDPOINT, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
-      body: JSON.stringify(payload),
+      body: JSON.stringify(requestPayload),
     });
 
-    if (!response.ok) {
-      if (response.status === 429) {
+    if (!httpResponse.ok) {
+      if (httpResponse.status === 429) {
         throw new Error("Too many requests. Please wait a moment and try again.");
       }
-      throw new Error(`HTTP Error: ${response.status}`);
+      throw new Error(`HTTP Error: ${httpResponse.status}`);
     }
 
-    const data: RpcResponse<T> = await response.json();
+    const rpcPayload: RpcResponse<T> = await httpResponse.json();
+    if (!rpcPayload.error) {
+      return rpcPayload.result as T;
+    }
 
-    if (data.error) {
-      // Retry with refresh on auth errors (skip for auth methods and retries)
-      if (
-        data.error.code === UNAUTHORIZED_ERROR_CODE &&
-        !method.startsWith("auth.") &&
-        !isRetry &&
-        !isRefreshing()
-      ) {
-        try {
-          await refreshToken();
-          return rpc<T>(method, params, true);
-        } catch {
-          useAuthStore.getState().clearAuth();
-        }
+    if (shouldAttemptTokenRefresh(rpcPayload.error.code, method, isRetry)) {
+      try {
+        await refreshToken();
+        return rpc<T>(method, params, true);
+      } catch {
+        useAuthStore.getState().clearAuth();
       }
-
-      const err: Error & { code?: number; data?: unknown } = new Error(data.error.message || "RPC Error");
-      err.code = data.error.code;
-      err.data = data.error.data;
-      throw err;
     }
 
-    return data.result as T;
-  } catch (error) {
-    devLog.error("RPC Call Failed:", error);
-    throw error;
+    throw buildRpcError(
+      rpcPayload.error.code,
+      rpcPayload.error.message,
+      rpcPayload.error.data,
+    );
+  } catch (caughtError: unknown) {
+    devLog.error("RPC Call Failed:", caughtError);
+    throw caughtError;
   }
 };
